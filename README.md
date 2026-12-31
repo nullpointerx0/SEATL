@@ -1,67 +1,67 @@
 # SEATL XL
 
-A high-performance C++ solver for **Super (a,d)-Edge-Antimagic Total Labeling (SEATL)** of complete bipartite graphs `K_{m,n}`, extended with a 12th layer — parallel tabu search — to scale efficiently up to `K_{20,20}` and beyond.
+[![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white)](#build)
+[![OpenMP](https://img.shields.io/badge/parallel-OpenMP-2C7A7B)](#how-layer-12-works)
+[![Python](https://img.shields.io/badge/benchmarks-Python%203-3776AB?logo=python&logoColor=white)](run_benchmarks.py)
+[![Docker](https://img.shields.io/badge/deployment-Docker-2496ED?logo=docker&logoColor=white)](deployment/deploy.md)
 
-## Table of Contents
+A C++17 solver that finds **Super (a,d)-Edge-Antimagic Total Labelings (SEATL)** of complete bipartite graphs K<sub>m,n</sub> for d = 1. An 11-layer constraint solver handles small graphs. Larger graphs go to a 12th layer, a parallel tabu search that scores each candidate move in constant time.
 
-- [Problem Definition](#problem-definition)
-- [What's New in XL](#whats-new-in-xl)
-- [Benchmark Results](#benchmark-results)
+In the recorded benchmark, every run from K<sub>7,7</sub> to K<sub>25,25</sub> produced a labeling that passed an independent check. The median time for K<sub>25,25</sub> (625 edges) was 47.40 s on 1 thread and 9.84 s on 8 threads.
+
+## Contents
+
+- [Problem definition](#problem-definition)
+- [Benchmark results](#benchmark-results)
 - [Build](#build)
 - [Usage](#usage)
-	- [Architecture](#architecture)
-- [How Layer 12 Works](#how-layer-12-works)
-- [Project Structure](#project-structure)
-- [Deployment](#deployment)
-- [Backend Integration](#backend-integration)
+- [Architecture](#architecture)
+- [How Layer 12 works](#how-layer-12-works)
+- [Limitations](#limitations)
+- [Project structure](#project-structure)
+- [Deployment and integration](#deployment-and-integration)
 - [Roadmap](#roadmap)
 
-## Problem Definition
+## Problem definition
 
-For a complete bipartite graph `K_{m,n}`:
+For a complete bipartite graph K<sub>m,n</sub>:
 
-- **Vertex labels**: the integers `{1, 2, ..., m+n}`, each used exactly once.
-- **Edge labels**: the integers `{m+n+1, ..., m+n+mn}`, each used exactly once.
-- **Edge weight**: `w(u, v) = label(u) + label(v) + label(e)`.
-- **Goal**: assign labels such that all edge weights form a consecutive arithmetic progression `{a, a+1, ..., a+mn-1}` (the `d = 1` case).
+- **Vertex labels:** the integers `{1, 2, ..., m+n}`, each used exactly once.
+- **Edge labels:** the integers `{m+n+1, ..., m+n+mn}`, each used exactly once.
+- **Edge weight:** `w(u, v) = label(u) + label(v) + label(uv)`.
+- **Goal:** choose labels so that the edge weights are exactly `{a, a+1, ..., a+mn-1}`, with no gaps or repeats. This is the `d = 1` case.
 
-A valid solution is a labeling where every edge weight is unique and the full set of weights spans this progression with no gaps or duplicates.
+## Benchmark results
 
-## What's New in XL
+Median wall-clock time over 5 runs per cell, as reported by the solver. All 90 runs were solved, and the benchmark script confirmed for each one that the edge weights were distinct and filled the target range.
 
-The XL solver builds on the original 11-layer architecture (`seatl_solver.cpp`) by adding **Layer 12: Parallel Tabu Search**, purpose-built for graphs too large to solve by enumeration or search alone.
+| Graph | Edges | 1 thread | 8 threads | Speedup |
+|---|---:|---:|---:|---:|
+| K<sub>7,7</sub> | 49 | 2.78 ms | 1.03 ms | 2.70x |
+| K<sub>10,10</sub> | 100 | 18.10 ms | 6.00 ms | 3.02x |
+| K<sub>12,12</sub> | 144 | 52.38 ms | 15.32 ms | 3.42x |
+| K<sub>12,15</sub> | 180 | 751.03 ms | 189.30 ms | 3.97x |
+| K<sub>15,15</sub> | 225 | 313.10 ms | 119.93 ms | 2.61x |
+| K<sub>18,18</sub> | 324 | 689.97 ms | 187.51 ms | 3.68x |
+| K<sub>20,20</sub> | 400 | 3.91 s | 1.05 s | 3.72x |
+| K<sub>22,22</sub> | 484 | 10.90 s | 2.65 s | 4.11x |
+| K<sub>25,25</sub> | 625 | 47.40 s | 9.84 s | 4.82x |
 
-| # | Improvement | Description |
-|---|-------------|-------------|
-| 1 | Skip enumeration | For `mn > 30`, don't enumerate all `C(m+n, m)` partitions — try 8–16 smart seeds instead |
-| 2 | O(1) incremental scoring | Each tabu swap is scored in O(1) instead of O(mn) — roughly 100× faster per move |
-| 3 | Parallel workers | OpenMP runs 8–16 tabu workers concurrently; the first to succeed wins |
-| 4 | Tabu memory | Recent swaps are forbidden for `tenure` iterations to escape local minima |
-| 5 | Smart restarts | After 2000+ stalled iterations, the search fully randomizes and retries |
+How to read these numbers:
 
-## Benchmark Results
+- **Environment.** A laptop with a 16-core, 24-thread Intel CPU and 32 GB of RAM, running Windows 11. The solver was built with g++ 15.2 and the OpenMP command under [Build](#build). Times will differ on other machines.
+- **Same search each time.** The solver uses fixed random seeds, so the 5 runs measure timing variation. They do not measure the success rate over different random starts.
+- **Speedup.** It ranges from 2.61x to 4.82x on 8 threads. [How Layer 12 works](#how-layer-12-works) explains why it stays below 8x.
 
-Wall-clock time to find a verified-valid SEATL labeling (every edge weight is checked against the target arithmetic progression on each run). Values are the median of 5 runs; all 5 runs solved successfully.
+The raw data is in [`seatl_benchmark_raw.csv`](seatl_benchmark_raw.csv) and the generated summary is in [`seatl_benchmark_results.md`](seatl_benchmark_results.md). To run the benchmark on your own machine, [build](#build) the solver and then run:
 
-| Graph     | 1 thread | 8 threads | Parallel speedup |
-|-----------|---------:|----------:|:-----------------:|
-| K_{7,7}   |   5.4 ms |   2.1 ms  | 2.5× |
-| K_{10,10} |    35 ms |  12.7 ms  | 2.8× |
-| K_{12,12} |    97 ms |    29 ms  | 3.3× |
-| K_{12,15} |   1.44 s |   329 ms  | 4.4× |
-| K_{15,15} |   0.62 s |   231 ms  | 2.7× |
-| K_{18,18} |   1.35 s |   345 ms  | 3.9× |
-| K_{20,20} |   7.84 s |   1.96 s  | 4.0× |
-| K_{22,22} |   21.8 s |   4.65 s  | 4.7× |
-| K_{25,25} |   95.5 s |   16.6 s  | 5.8× |
-
-**Methodology.** CPU: Intel Core i7-13700HX. Built with `g++ 15.2 -O3 -fopenmp` (C++17). 8-thread runs pin OpenMP to 8 cores (`-j 8`); 1-thread runs use `-j 1`. Times are wall-clock medians as reported by the solver. Reproduce with `./bench.sh`; raw data is in [`seatl_benchmark_raw.csv`](seatl_benchmark_raw.csv) and a formatted summary in [`seatl_benchmark_results.md`](seatl_benchmark_results.md).
-
-Parallel speedup is sub-linear (2.5–6×) because Layer 12 is a *first-worker-wins* race: workers explore independent random regions of the search space, so adding cores raises the probability that *some* worker finds `score = 0` quickly, rather than dividing a fixed workload. Speedup grows with instance size as the search gets harder.
+```bash
+python3 run_benchmarks.py   # overwrites the two result files above
+```
 
 ## Build
 
-Requires a C++17 compiler. OpenMP is optional but recommended for parallel search.
+You need a C++17 compiler. OpenMP is optional, and without it the search runs on one thread.
 
 ```bash
 # With OpenMP (recommended)
@@ -82,137 +82,106 @@ g++ -std=c++17 -O3 \
 ```
 
 | Flag | Default | Description |
-|------|---------|--------------|
-| `M N` | — | Required. Bipartite graph part sizes, e.g. `20 20` for `K_{20,20}` |
+|---|---|---|
+| `M N` | required | Part sizes, for example `20 20` for K<sub>20,20</sub> |
 | `-t`, `--time SECONDS` | `60` | Time budget for the search |
-| `-j THREADS` | auto | Number of parallel tabu workers |
-| `--no-matrix` | off | Suppress the edge-weight matrix (useful for backend integration) |
+| `-j THREADS` | auto | Threads for the tabu search, up to 16 |
 | `--matrix` | on | Print the edge-weight matrix |
-
-Examples:
+| `--no-matrix` | off | Leave the matrix out, which makes the output easier to parse |
 
 ```bash
-# Solve K_{20,20} with a 60s budget
-./seatl_cli_xl 20 20 -t 60
-
-# Use 8 threads explicitly
-./seatl_cli_xl 20 20 -t 60 -j 8
-
-# Suppress matrix output for programmatic/backend use
-./seatl_cli_xl 20 20 -t 60 --no-matrix
+# Solve K_{20,20} with a 60 s budget on 8 threads, without the matrix
+./seatl_cli_xl 20 20 -t 60 -j 8 --no-matrix
 ```
+
+The output lists the solve time, the status, search diagnostics, the vertex partition, and the label and weight of every edge. The exit code is `0` when a labeling is found, `1` when none is found and `2` for invalid arguments.
 
 ## Architecture
 
-The original solver (`seatl_solver.cpp` / `.hpp`) implements an 11-layer pipeline; the XL solver adds Layer 12 on top for large instances.
+The solver picks a mode from the number of edges:
 
-**Layers 1–11 (original solver):**
+```mermaid
+flowchart TD
+    A["K_{m,n} and time budget"] --> B{"m * n > 30?"}
+    B -- "no" --> C["Layers 1 to 11<br/>constraint solver"]
+    B -- "yes" --> D["Generate seed partitions<br/>that give an integer a"]
+    D --> E["Layer 12<br/>parallel tabu search on each seed"]
+    E -- "solved" --> F["Labeling"]
+    E -- "all seeds fail,<br/>time remains" --> C
+    C --> G["Labeling, or no solution found"]
+```
 
-1. Master formula — algebraic pruning
+**Layers 1 to 11** (`seatl_solver.cpp`):
+
+1. Master formula: computes `a` algebraically and rejects partitions where it is not an integer
 2. AC-3 constraint propagation
 3. Greedy initialization
-4. Iterative deepening DFS
+4. Iterative-deepening depth-first search
 5. Most-constrained-variable ordering
-6. Memoization
-7. Restart with diversification
-8–11. Additional refinement passes (see `seatl_solver.hpp`)
+6. Memoization of failed states
+7. Restarts with diversification
+8. Least-constraining-value ordering
+9. Target-slot propagation
+10. Partition ordering
+11. Local search with min-conflicts repair
 
-**Layer 12 (XL solver):** Parallel Tabu Search — described below.
+**Layer 12** (`seatl_solver_xl.cpp`) avoids listing all `C(m+n, m)` vertex partitions. It tries a short list of seed partitions, starting with the block partition `{1..m}` and `{m+1..m+n}`, and runs a parallel tabu search on each one until a labeling is found.
 
-Mode selection is automatic based on graph size:
+## How Layer 12 works
 
-```cpp
-if (m * n > enumeration_threshold)  // default 30
-    use XL mode;       // Layer 12
-else
-    use standard mode;  // Layers 1-11
-```
+For each seed partition, the solver runs a batch of 16 independently seeded attempts, shared between the available threads. Each attempt does the following:
 
-XL mode outperforms the standard solver for all but the smallest graphs (`K_{2,2}`, `K_{3,3}`, `K_{4,4}`), where the standard solver's greedy/DFS approach is already near-optimal.
-
-## How Layer 12 Works
-
-For each seed partition, run in parallel:
-
-```
-1. Initialize: shuffle labels randomly onto edges
-2. Compute score: how many target slots are missing or duplicated?
+```text
+1. Shuffle the edge labels randomly onto the edges.
+2. Score the assignment: count target weights that are missing or
+   duplicated, and weights that fall outside the target range.
 3. Repeat:
-   a. Sample ~mn random swap candidates (i, j)
-   b. For each, compute the score delta in O(1) — only 4 slots change
-   c. Pick the best non-tabu swap (or an aspirational move if it beats the best known)
-   d. Apply the swap; mark it tabu for `tenure` iterations
-   e. If score == 0, SOLVED
-   f. If stuck too long, restart from a new random initialization
-4. Return the best assignment found
+   a. Sample up to max(100, mn) random label swaps.
+   b. Compute the score change of each swap in O(1).
+   c. Apply the best swap that is not tabu. A tabu swap is allowed
+      only if it beats the best score so far.
+   d. Mark that swap as tabu for 50 iterations.
+   e. Stop if the score is 0, because the labeling is valid.
+   f. Reshuffle after a long run without improvement.
 ```
 
-**Why incremental scoring is fast.** A naive rescan is O(mn) per candidate swap:
+**Constant-time scoring.** Swapping the labels of two edges changes at most 4 weight slots: the old and new weight of each edge. The solver keeps a count of how many edges hit each weight, so it can work out the score change from those slots alone. Rescoring from scratch would visit all `mn` edges for every candidate, which is 400 edges for K<sub>20,20</sub>.
 
-```
-for each swap candidate:
-    swap labels
-    rescan all mn edges to compute score   # O(mn)
-    undo swap
-```
+**Parallelism.** The 16 attempts are a fixed batch. The solver waits for all of them to finish, then returns the first success in the batch. The attempts take different amounts of time, so the longest one limits how much extra threads can help.
 
-Because a swap of edges `(i, j)` only changes 4 weight slots (old weight of `i`, old weight of `j`, new weight of `i`, new weight of `j`), the solver instead tracks `slot_count[t]` — how many edges currently hit each target slot — and computes the delta directly from those 4 slots in **O(1)**. For `K_{20,20}` (400 edges), this is the difference between touching all 400 edges per candidate swap and touching a constant number of slots.
+## Limitations
 
-**Parallelism.** Each worker starts from an independent random seed and explores a different region of the search space; the first worker to reach `score == 0` wins the race. This is why speedup is sub-linear rather than proportional to thread count — see [Benchmark Results](#benchmark-results).
+- The search is heuristic above 30 edges. "No solution found" means the solver ran out of time or options. It does not prove that no labeling exists.
+- Only the `d = 1` case is covered.
+- A successful attempt does not cancel the others in its batch, so the reported times include that extra work.
+- K<sub>25,25</sub> is the largest graph in the recorded benchmark.
 
-## Project Structure
+## Project structure
 
-```
+```text
 .
-├── seatl_solver.hpp / seatl_solver.cpp        # Original 11-layer solver
-├── seatl_solver_xl.hpp / seatl_solver_xl.cpp   # XL Layer 12 (parallel tabu search)
-├── seatl_cli_xl.cpp                            # CLI entry point (drop-in replacement)
-├── seatl_cli_xl                                # Prebuilt binary
-├── bench.sh                                    # Benchmark runner (shell)
-├── run_benchmarks.py                           # Benchmark runner (Python)
-├── seatl_benchmark_raw.csv                     # Raw benchmark data
-├── seatl_benchmark_results.md                  # Formatted benchmark summary
-└── deployment/                                 # Docker-based deployment assets
-    ├── Dockerfile
-    ├── docker-compose.yml
-    ├── entrypoint.sh
-    └── deploy.md
+|-- seatl_solver.hpp / .cpp        Layers 1 to 11
+|-- seatl_solver_xl.hpp / .cpp     Layer 12 and mode selection
+|-- seatl_cli_xl.cpp               Command-line entry point
+|-- seatl_cli_xl                   Prebuilt Linux x86-64 binary
+|-- run_benchmarks.py              Benchmark script that produced the results above
+|-- bench.sh                       Earlier shell benchmark (expects ./seatl_bench.exe)
+|-- seatl_benchmark_raw.csv        One row per benchmark run
+|-- seatl_benchmark_results.md     Generated benchmark summary
+`-- deployment/                    Dockerfile, Compose file and guide
 ```
 
-## Deployment
+## Deployment and integration
 
-This repository contains the solver CLI only — it does not include a web frontend or HTTP backend. The `deployment/` directory provides a Docker-based path to build and run the solver as a container, with full instructions in [`deployment/deploy.md`](deployment/deploy.md).
+This repository contains the command-line solver only. It has no web frontend or HTTP API. A backend can run the CLI and parse its standard output, ideally with `--no-matrix`.
 
-Quick start:
-
-```bash
-# Build the image
-docker build -f deployment/Dockerfile -t seatl-xl:latest .
-
-# Run the solver
-docker run --rm seatl-xl:latest 20 20 -t 60 --no-matrix
-```
-
-Or with Docker Compose:
-
-```bash
-docker compose -f deployment/docker-compose.yml build
-docker compose -f deployment/docker-compose.yml run --rm solver 20 20 -t 60 -j 8
-```
-
-See [`deployment/deploy.md`](deployment/deploy.md) for remote-host deployment and backend integration options.
-
-## Backend Integration
-
-The XL CLI output format matches the standard solver's output, so an existing parser built against `seatl_cli_xl` (standard) requires no changes — simply point `SOLVER_PATH` at the XL binary.
-
-Note that this repository does not expose an HTTP interface on its own; a backend service should invoke the CLI (directly or via the Docker image) and parse its stdout.
+Container files are in `deployment/`, and [`deployment/deploy.md`](deployment/deploy.md) covers local use, remote hosts and calling the solver from a backend.
 
 ## Roadmap
 
-Potential directions for scaling beyond `K_{30,30}`:
+Ideas for larger graphs:
 
-1. **Genetic algorithm crossover** — combine good partial assignments from different workers
-2. **Simulated annealing** — accept occasional worse moves to escape plateaus
-3. **GPU acceleration** — score thousands of candidate swaps in parallel
-4. **SAT-based seed selection** — use constraint reasoning to pick more promising initial partitions
+1. **Genetic crossover:** combine good partial assignments from different workers
+2. **Simulated annealing:** accept occasional worse moves to escape plateaus
+3. **GPU acceleration:** score many candidate swaps in parallel
+4. **SAT-based seed selection:** use constraint reasoning to pick better starting partitions
