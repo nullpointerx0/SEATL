@@ -49,7 +49,7 @@ Median wall-clock time over 5 runs per cell, as reported by the solver. All 90 r
 
 How to read these numbers:
 
-- **Environment not recorded.** The CPU, compiler version and flags were not saved with this data set. Use the times to compare rows with each other, not with other machines.
+- **Environment.** A laptop with a 16-core, 24-thread Intel CPU and 32 GB of RAM, running Windows 11. The solver was built with g++ 15.2 and the OpenMP command under [Build](#build). Times will differ on other machines.
 - **Same search each time.** The solver uses fixed random seeds, so the 5 runs measure timing variation. They do not measure the success rate over different random starts.
 - **Speedup.** It ranges from 2.61x to 4.82x on 8 threads. [How Layer 12 works](#how-layer-12-works) explains why it stays below 8x.
 
